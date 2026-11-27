@@ -31,6 +31,7 @@ describe("session role refresh", () => {
     vi.mocked(prisma.user.findUnique).mockResolvedValue({
       role: "DEVELOPER",
       mustResetPassword: false,
+      active: true,
     } as never);
 
     const result = await runJwt(token("USER"));
@@ -38,7 +39,7 @@ describe("session role refresh", () => {
     expect(result.role).toBe("DEVELOPER");
     expect(prisma.user.findUnique).toHaveBeenCalledWith({
       where: { id: "user_1" },
-      select: { role: true, mustResetPassword: true },
+      select: { role: true, mustResetPassword: true, active: true },
     });
   });
 
@@ -46,11 +47,25 @@ describe("session role refresh", () => {
     vi.mocked(prisma.user.findUnique).mockResolvedValue({
       role: "USER",
       mustResetPassword: false,
+      active: true,
     } as never);
 
     const result = await runJwt(token("ADMIN"));
 
     expect(result.role).toBe("USER");
+  });
+
+  it("ends the session when the user has been deactivated", async () => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      role: "ADMIN",
+      mustResetPassword: false,
+      active: false,
+    } as never);
+
+    const result = await runJwt(token("ADMIN"));
+
+    expect(result.id).toBeUndefined();
+    expect(result.role).toBeUndefined();
   });
 
   it("keeps the last known role when the database read fails", async () => {

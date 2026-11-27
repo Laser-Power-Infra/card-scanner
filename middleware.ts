@@ -21,7 +21,7 @@ export default withAuth(
       pathname.startsWith("/dashboard") ||
       pathname.startsWith("/directory") ||
       pathname.startsWith("/admin") ||
-      (token && (pathname === "/login" || pathname === "/register"))
+      (token?.id && (pathname === "/login" || pathname === "/register"))
     ) {
       return NextResponse.redirect(new URL("/", req.url));
     }
@@ -47,7 +47,7 @@ export default withAuth(
         }
 
         // Everything else requires login
-        return !!token;
+        return !!token?.id;
       },
     },
   }

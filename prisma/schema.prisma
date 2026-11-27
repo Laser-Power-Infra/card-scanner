@@ -157,6 +157,10 @@ model User {
 
   role      Role     @default(USER)
 
+  // Deactivated users are refused at sign-in (password or Google) and lose
+  // their open session on the next token refresh.
+  active    Boolean  @default(true)
+
   mustResetPassword Boolean @default(false)
 
   createdAt DateTime @default(now())

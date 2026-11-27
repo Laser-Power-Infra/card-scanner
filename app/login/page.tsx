@@ -1,7 +1,7 @@
 "use client";
 
-import { FormEvent, useState } from "react";
-import { signIn } from "next-auth/react";
+import { FormEvent, useEffect, useState } from "react";
+import { getProviders, signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 
@@ -25,6 +25,21 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
 
   const [error, setError] = useState("");
+
+  const [googleEnabled, setGoogleEnabled] = useState(false);
+
+  useEffect(() => {
+    // Read from the URL rather than useSearchParams, which would force a
+    // Suspense boundary around this page.
+    const code = new URLSearchParams(window.location.search).get("error");
+    if (code === "AccessDenied") {
+      setError("Your Google account doesn't have access. Ask an admin to add you.");
+    }
+
+    getProviders()
+      .then((providers) => setGoogleEnabled(!!providers?.google))
+      .catch(() => setGoogleEnabled(false));
+  }, []);
 
   async function handleLogin(
     e: FormEvent<HTMLFormElement>
@@ -208,6 +223,16 @@ export default function LoginPage() {
             )}
 
           </button>
+
+          {googleEnabled && (
+            <button
+              type="button"
+              onClick={() => signIn("google", { callbackUrl: "/" })}
+              className="w-full rounded-xl border border-stone-200 bg-white py-3 font-medium text-ink transition duration-200 hover:bg-stone-50 active:scale-[.98]"
+            >
+              Continue with Google
+            </button>
+          )}
 
           {/* Register */}
 
