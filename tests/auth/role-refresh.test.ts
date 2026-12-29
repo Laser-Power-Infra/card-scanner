@@ -55,7 +55,7 @@ describe("session role refresh", () => {
     expect(result.role).toBe("USER");
   });
 
-  it("ends the session when the user has been deactivated", async () => {
+  it("keeps the session but takes the access away when an admin removes it", async () => {
     vi.mocked(prisma.user.findUnique).mockResolvedValue({
       role: "ADMIN",
       mustResetPassword: false,
@@ -64,8 +64,16 @@ describe("session role refresh", () => {
 
     const result = await runJwt(token("ADMIN"));
 
-    expect(result.id).toBeUndefined();
-    expect(result.role).toBeUndefined();
+    expect(result.id).toBe("user_1");
+    expect(result.access).toBe(false);
+  });
+
+  it("gives access only when the database says so", async () => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: "USER", mustResetPassword: false, active: true } as never);
+    expect((await runJwt(token("USER"))).access).toBe(true);
+
+    vi.mocked(prisma.user.findUnique).mockResolvedValue(null);
+    expect((await runJwt(token("ADMIN"))).access).toBe(false);
   });
 
   it("keeps the last known role when the database read fails", async () => {

@@ -16,6 +16,17 @@ export default withAuth(
       return NextResponse.redirect(new URL("/force-reset", req.url));
     }
 
+    // Signed in, but no access given yet: only /waiting. The cookie is refreshed
+    // by /waiting itself; the data routes read access from the database.
+    if (
+      token?.id &&
+      token.access === false &&
+      pathname !== "/waiting" &&
+      pathname !== "/force-reset"
+    ) {
+      return NextResponse.redirect(new URL("/waiting", req.url));
+    }
+
     // Removed stub pages, and auth pages for logged-in users, all go home.
     if (
       pathname.startsWith("/dashboard") ||

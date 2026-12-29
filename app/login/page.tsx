@@ -33,7 +33,7 @@ export default function LoginPage() {
     // Suspense boundary around this page.
     const code = new URLSearchParams(window.location.search).get("error");
     if (code === "AccessDenied") {
-      setError("Your Google account doesn't have access. Ask an admin to add you.");
+      setError("No account with this Google email yet. Create an account first.");
     }
 
     getProviders()

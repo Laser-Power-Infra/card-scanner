@@ -21,7 +21,8 @@ export default function Navbar() {
 
   const role = session?.user?.role;
   const roleLabel = ROLE_LABELS[role ?? ""] ?? "Member";
-  const isPrivileged = role === "ADMIN" || role === "DEVELOPER";
+  const access = session?.user?.access !== false;
+  const isPrivileged = access && (role === "ADMIN" || role === "DEVELOPER");
 
   const linkClass = (href: string) =>
     `rounded-lg px-3 py-1.5 text-sm font-medium transition duration-200 ease-spring ${
@@ -75,10 +76,16 @@ export default function Navbar() {
                 <div className="leading-tight">
                   <p className="text-sm font-medium text-ink">{session.user.name}</p>
                   <p className={`text-xs ${isPrivileged ? "text-accent-700" : "text-stone-500"}`}>
-                    {roleLabel}
+                    {access ? roleLabel : "No access yet"}
                   </p>
                 </div>
               </div>
+
+              {isPrivileged && (
+                <Link href="/people" className={linkClass("/people")}>
+                  People
+                </Link>
+              )}
 
               {session.user.mustResetPassword && (
                 <Link
@@ -129,6 +136,11 @@ export default function Navbar() {
                 <p className="px-3 py-1.5 text-sm text-stone-500">
                   Signed in as <span className="font-medium text-ink">{session.user.name}</span>
                 </p>
+                {isPrivileged && (
+                  <Link href="/people" onClick={() => setMobileOpen(false)} className={linkClass("/people")}>
+                    People
+                  </Link>
+                )}
                 {session.user.mustResetPassword && (
                   <Link
                     href="/force-reset"

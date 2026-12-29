@@ -38,10 +38,10 @@ describe("Google sign-in allowlist", () => {
     expect(await run("nobody@example.com", true)).toBe(false);
   });
 
-  it("refuses an inactive user", async () => {
+  it("lets a user without access sign in: they see only /waiting", async () => {
     vi.mocked(prisma.user.findUnique).mockResolvedValue({ active: false } as never);
 
-    expect(await run("ada@example.com", true)).toBe(false);
+    expect(await run("ada@example.com", true)).toBe(true);
   });
 
   it("refuses an unverified Google email without querying the database", async () => {
