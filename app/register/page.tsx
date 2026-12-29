@@ -88,7 +88,7 @@ export default function RegisterPage() {
         return;
       }
 
-      setSuccess("Registration successful! Redirecting...");
+      setSuccess("Account made. You can sign in; an admin gives you access.");
 
       setTimeout(() => {
         router.push("/login");
@@ -117,7 +117,7 @@ export default function RegisterPage() {
           </h1>
 
           <p className="mt-2 text-sm text-stone-500">
-            Start scanning business cards in seconds
+            A new account shows nothing until an admin gives it access
           </p>
 
         </div>

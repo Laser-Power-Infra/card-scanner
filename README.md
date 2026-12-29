@@ -51,7 +51,8 @@ contact, with no retyping.
 - **Export.** The filtered list exports as a `.vcf` file that opens directly in
   Contacts.
 - **Accounts.** Email + password sign-in with NextAuth, plus register, forgot
-  password and reset password pages.
+  password and reset password pages. A new account shows nothing until an admin
+  gives it access on the People page.
 
 Nothing is written to disk. Images are base64-encoded in memory, read by the
 model, and thrown away.
@@ -411,8 +412,9 @@ Three layers, and they do different jobs.
 | `ADMIN` | Everything a user can, plus reach `/admin` |
 | `DEVELOPER` | Everything a user can, plus publish research jobs to the queue |
 
-New accounts are always created as `USER`. Promoting one is a manual database
-edit.
+New accounts are always created as `USER` and without access (`User.active` is
+false): the person can sign in but sees only `/waiting`. An admin or developer
+gives or removes access on `/people`. Changing a role is a manual database edit.
 
 Two things to be aware of:
 

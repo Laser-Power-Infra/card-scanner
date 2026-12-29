@@ -81,6 +81,22 @@ export async function getCurrentSession() {
 }
 
 /**
+ * May this signed-in person see anything? The jwt callback reads User.active on
+ * every session read and always sets it, so only a real "no" is false here.
+ */
+export function hasAccess(session: Session | null): session is Session {
+  return !!session?.user && session.user.access !== false;
+}
+
+/** May this person open /people and give or take access? */
+export function managesPeople(session: Session | null): session is Session {
+  return (
+    hasAccess(session) &&
+    (session.user.role === Role.ADMIN || session.user.role === Role.DEVELOPER)
+  );
+}
+
+/**
  * Check if user is logged in
  */
 export async function isAuthenticated() {
@@ -95,7 +111,7 @@ export async function isAuthenticated() {
 export async function isAdmin() {
   const session = await getCurrentSession();
 
-  return session?.user?.role === Role.ADMIN;
+  return hasAccess(session) && session.user.role === Role.ADMIN;
 }
 
 /**
@@ -104,7 +120,7 @@ export async function isAdmin() {
 export async function isDeveloper() {
   const session = await getCurrentSession();
 
-  return session?.user?.role === Role.DEVELOPER;
+  return hasAccess(session) && session.user.role === Role.DEVELOPER;
 }
 
 /**
@@ -116,6 +132,10 @@ export async function requireAuth() {
 
   if (!session?.user) {
     throw new Error("Unauthorized");
+  }
+
+  if (!hasAccess(session)) {
+    throw new Error("Forbidden");
   }
 
   return session;
@@ -174,6 +194,15 @@ async function resolveApiSession(): Promise<ApiSessionResult> {
       denied: NextResponse.json(
         { success: false, error: "Unauthorized." },
         { status: 401 }
+      ),
+    };
+  }
+
+  if (!hasAccess(session)) {
+    return {
+      denied: NextResponse.json(
+        { success: false, error: "Your account has no access yet." },
+        { status: 403 }
       ),
     };
   }

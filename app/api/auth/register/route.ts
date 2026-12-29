@@ -58,6 +58,8 @@ export async function POST(req: NextRequest) {
         email: normalizedEmail,
         password: hashedPassword,
         role: "USER",
+        // No access until an admin gives it on /people.
+        active: false,
       },
     });
 

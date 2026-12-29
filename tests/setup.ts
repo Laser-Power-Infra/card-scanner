@@ -38,6 +38,7 @@ vi.mock("@/lib/prisma", () => ({
       findUnique: vi.fn(async () => null),
       create: vi.fn(async () => ({})),
       update: vi.fn(async () => ({})),
+      updateMany: vi.fn(async () => ({ count: 0 })),
     },
     passwordResetToken: {
       findUnique: vi.fn(async () => null),

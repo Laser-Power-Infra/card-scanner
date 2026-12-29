@@ -66,16 +66,14 @@ export const authOptions: NextAuthOptions = {
             throw new Error("Invalid email or password.");
           }
 
-          if (!user.active) {
-            throw new Error("Invalid email or password.");
-          }
-
+          // An account without access signs in too, but sees only /waiting.
           return {
             id: user.id,
             name: user.name,
             email: user.email,
             image: user.image,
             role: user.role,
+            access: user.active,
             mustResetPassword: user.mustResetPassword,
           };
         } catch (error) {
@@ -87,8 +85,8 @@ export const authOptions: NextAuthOptions = {
   ],
 
   callbacks: {
-    // Google sign-in is allowlist-only: the verified Google email must match an
-    // existing, active User row. Nothing is auto-created.
+    // The verified Google email must match an existing User row; nothing is
+    // auto-created. Whether that person sees anything is `access` below.
     async signIn({ user, account, profile }) {
       if (account?.provider !== "google") return true;
 
@@ -103,8 +101,8 @@ export const authOptions: NextAuthOptions = {
           where: { email },
           select: { active: true },
         });
-        if (!dbUser?.active) {
-          console.warn("[Auth] Google sign-in refused: no active user for email");
+        if (!dbUser) {
+          console.warn("[Auth] Google sign-in refused: no user for email");
           return false;
         }
         return true;
@@ -125,6 +123,7 @@ export const authOptions: NextAuthOptions = {
       } else if (user) {
         token.id = user.id;
         token.role = (user as any).role;
+        token.access = (user as any).access;
         token.mustResetPassword = (user as any).mustResetPassword;
       }
 
@@ -138,11 +137,9 @@ export const authOptions: NextAuthOptions = {
             where: { id: token.id as string },
             select: { role: true, mustResetPassword: true, active: true },
           });
-          if (dbUser && !dbUser.active) {
-            // Deactivated: end the session. The session callback and middleware
-            // both treat a token without an id as signed out.
-            return {} as typeof token;
-          }
+          // User.active is "access": anyone may sign in, but nothing is visible
+          // until an admin gives access on /people (Puja, 30 Dec 2026).
+          token.access = !!dbUser?.active;
           if (dbUser) {
             token.role = dbUser.role;
             token.mustResetPassword = dbUser.mustResetPassword;
@@ -162,6 +159,7 @@ export const authOptions: NextAuthOptions = {
       if (session.user) {
         (session.user as any).id = token.id;
         (session.user as any).role = token.role;
+        (session.user as any).access = token.access === true;
         (session.user as any).mustResetPassword = token.mustResetPassword;
       }
 

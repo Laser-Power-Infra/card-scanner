@@ -6,6 +6,7 @@ declare module "next-auth" {
     user: {
       id: string;
       role: "USER" | "ADMIN" | "DEVELOPER";
+      access?: boolean;
       mustResetPassword: boolean;
     } & DefaultSession["user"];
   }
@@ -13,6 +14,8 @@ declare module "next-auth" {
   interface User extends DefaultUser {
     id: string;
     role: "USER" | "ADMIN" | "DEVELOPER";
+    /** User.active. Without it a signed-in person sees only /waiting. */
+    access?: boolean;
     mustResetPassword: boolean;
   }
 }
@@ -21,6 +24,8 @@ declare module "next-auth/jwt" {
   interface JWT {
     id: string;
     role: "USER" | "ADMIN" | "DEVELOPER";
+    /** User.active. Without it a signed-in person sees only /waiting. */
+    access?: boolean;
     mustResetPassword: boolean;
   }
 }

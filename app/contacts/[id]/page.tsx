@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import {
   ArrowLeft,
   Globe,
@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 
 import { prisma } from "@/lib/prisma";
-import { getCurrentSession } from "@/lib/permissions";
+import { getCurrentSession, hasAccess } from "@/lib/permissions";
 import { bareUrl, initials, primaryLocationLabel, toHref, whatsappHref } from "@/lib/contact";
 import { locationOrder, locationSelect, toLocations } from "@/lib/profile-locations";
 import {
@@ -47,6 +47,7 @@ const getContact = (id: string, canSeeEnrichment: boolean) =>
   });
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  if (!hasAccess(await getCurrentSession())) return { title: "Cardfile" };
   // Deliberately not getContact(): a metadata read has no use for enrichment, so
   // it does not read one. This runs on the anonymous path too.
   const contact = await prisma.contact.findUnique({
@@ -107,7 +108,8 @@ function DetailRow({
 }
 
 export default async function ContactProfilePage({ params }: Props) {
-  const canSeeEnrichment = !!(await getCurrentSession())?.user;
+  if (!hasAccess(await getCurrentSession())) redirect("/waiting");
+  const canSeeEnrichment = true;
   const contact = await getContact((await params).id, canSeeEnrichment);
   if (!contact) notFound();
 
