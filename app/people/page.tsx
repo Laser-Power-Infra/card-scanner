@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { setAccess } from "@/app/actions/people";
+import { setAccess, setAdmin } from "@/app/actions/people";
 import { getCurrentSession, managesPeople } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 
@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: "People — Cardfile" };
 export const dynamic = "force-dynamic";
 
 const ERRORS: Record<string, string> = {
-  self: "You cannot take away your own access.",
+  self: "You cannot change your own access or role.",
   gone: "That account is no longer there.",
 };
 const ROLES: Record<string, string> = { ADMIN: "Admin", DEVELOPER: "Developer", USER: "Member" };
@@ -83,6 +83,7 @@ export default async function PeoplePage({
                   {p.id === session.user.id ? (
                     <span className="text-stone-500">You</span>
                   ) : (
+                    <div className="flex gap-2">
                     <form action={setAccess}>
                       <input type="hidden" name="id" value={p.id} />
                       <input type="hidden" name="access" value={p.active ? "take" : "give"} />
@@ -98,6 +99,20 @@ export default async function PeoplePage({
                         {p.active ? "Remove access" : "Give access"}
                       </button>
                     </form>
+                    {p.active && p.role !== "DEVELOPER" && (
+                      <form action={setAdmin}>
+                        <input type="hidden" name="id" value={p.id} />
+                        <input type="hidden" name="admin" value={p.role === "ADMIN" ? "remove" : "make"} />
+                        <button
+                          type="submit"
+                          aria-label={`${p.role === "ADMIN" ? "Remove admin" : "Make admin"}: ${p.email}`}
+                          className="rounded-lg px-3 py-1.5 font-medium text-stone-600 ring-1 ring-stone-200 transition hover:text-ink active:scale-[.98]"
+                        >
+                          {p.role === "ADMIN" ? "Remove admin" : "Make admin"}
+                        </button>
+                      </form>
+                    )}
+                    </div>
                   )}
                 </td>
               </tr>
