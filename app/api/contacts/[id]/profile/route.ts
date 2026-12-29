@@ -1,14 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { prisma } from "@/lib/prisma";
-import { getCurrentSession } from "@/lib/permissions";
+import { getCurrentSession, requireApiSession } from "@/lib/permissions";
 import { locationOrder, locationSelect, toLocations } from "@/lib/profile-locations";
 import type { ContactProfileResult } from "@/types/card";
 
 /**
- * Public by decision, like GET /api/contacts: the directory and the card-level
- * contact fields are world-readable, and only the researched `enrichment` row
- * is withheld.
+ * Needs a session, like every contact read. The narrowing below stays as a
+ * second line behind that check.
  *
  * The shaping happens in the QUERY, not after it: an anonymous caller's
  * `include` narrows enrichment to `status`, so the researched columns are never
@@ -42,6 +41,9 @@ export async function GET(
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const denied = await requireApiSession();
+  if (denied) return denied;
+
   const session = await getCurrentSession();
   const canSeeEnrichment = !!session?.user;
 

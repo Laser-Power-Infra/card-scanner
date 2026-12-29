@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
 import { GET } from "@/app/api/contacts/[id]/profile/route";
@@ -89,30 +89,17 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 
+// Every contact, scan and map route needs a session.
+beforeEach(async () => {
+  await setSession();
+});
+
 describe("GET /api/contacts/[id]/profile", () => {
-  it("narrows the enrichment read for an anonymous caller", async () => {
-    mockContact({ status: "DONE" });
+  it("answers 401 without a session and never asks Prisma", async () => {
+    await clearSession();
 
-    const response = await call("c1");
-    const result = (await response.json()) as ContactProfileResult;
-
-    expect(response.status).toBe(200);
-    expect(response.headers.get("cache-control")).toBe("no-store");
-
-    expect(lastArgs(prisma.contact.findUnique)).toMatchObject({
-      where: { id: "c1" },
-      include: { enrichment: { select: { status: true } } },
-    });
-
-    const serialised = JSON.stringify(lastArgs(prisma.contact.findUnique));
-    expect(serialised).not.toContain("summary");
-    expect(serialised).not.toContain("avatar_url");
-    expect(serialised).not.toContain("career_background");
-
-    expect(result.canSeeEnrichment).toBe(false);
-    expect(result.enrichment?.status).toBe("DONE");
-    expect(result.enrichment?.summary).toBeNull();
-    expect(result.enrichment?.avatarUrl).toBeNull();
+    expect((await call("c1")).status).toBe(401);
+    expect(vi.mocked(prisma.contact.findUnique)).not.toHaveBeenCalled();
   });
 
   it("loads the full enrichment for a signed-in caller and maps it", async () => {
@@ -158,30 +145,6 @@ describe("GET /api/contacts/[id]/profile", () => {
         companyLocations,
       } as never);
 
-    it("never asks Postgres for provenance columns on an anonymous read", async () => {
-      mockWithLocations({ status: "DONE" }, [PUBLIC_ROW]);
-
-      const result = (await (await call("c1")).json()) as ContactProfileResult;
-
-      const args = lastArgs(prisma.contact.findUnique) as {
-        include: { companyLocations: { select: Record<string, boolean>; orderBy: unknown } };
-      };
-      expect(args.include.companyLocations.select).toMatchObject({
-        address_line1: true,
-        address_line2: true,
-        postal_code: true,
-        latitude: true,
-        is_primary: true,
-        status: true,
-        precision: true,
-      });
-      const serialised = JSON.stringify(args);
-      for (const field of SOURCE_FIELDS) expect(serialised).not.toContain(field);
-      expect(serialised).not.toContain("address_verified_at");
-
-      expect(result.locations).toEqual([PUBLIC_ROW]);
-      expect(result.enrichment?.addressVerifiedAt).toBeNull();
-    });
 
     it("loads provenance and the verified time for a signed-in caller", async () => {
       await setSession();

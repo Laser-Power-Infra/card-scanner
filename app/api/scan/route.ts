@@ -2,6 +2,7 @@ import { NextRequest, NextResponse, after } from "next/server";
 import { extractCardFromImage, extractCardFromImages, type CardImage } from "@/lib/extractCard";
 import type { ScanResponse } from "@/types/card";
 import { prisma } from "@/lib/prisma";
+import { requireApiSession } from "@/lib/permissions";
 import {
   publishContactEnrichment,
   publishResearchTask,
@@ -171,6 +172,9 @@ function scheduleNewContactCleanup(ids: string[]) {
 }
 
 export async function GET() {
+  const denied = await requireApiSession();
+  if (denied) return denied;
+
   return NextResponse.json({
     status: "ok",
     apiKeyPresent: !!process.env.OPENAI_API_KEY,
@@ -239,6 +243,9 @@ async function persistWithImageCleanup<T>(
 }
 
 export async function POST(req: NextRequest) {
+  const denied = await requireApiSession();
+  if (denied) return denied;
+
   // Public by decision: anonymous visitors may scan. See PUBLIC_API_PATHS in
   // lib/permissions.ts. The 8 MB cap and the MIME allowlist further down are
   // now the only thing between an unauthenticated caller and a billable OpenAI

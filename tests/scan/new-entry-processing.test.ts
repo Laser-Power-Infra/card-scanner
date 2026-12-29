@@ -1,11 +1,17 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, beforeEach } from "vitest";
+import { setSession } from "../helpers/session";
 
 const ROUTE = readFileSync(
   join(process.cwd(), "app", "api", "scan", "route.ts"),
   "utf8",
 );
+
+// Every contact, scan and map route needs a session.
+beforeEach(async () => {
+  await setSession();
+});
 
 describe("new-contact cleanup wiring", () => {
   it("schedules cleanup for the image create path", () => {
