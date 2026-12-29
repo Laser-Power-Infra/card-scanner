@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { setAccess } from "@/app/actions/people";
+import { setAccess, setAdmin } from "@/app/actions/people";
 import { requireApiSession } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 
@@ -58,5 +58,32 @@ describe("giving access", () => {
     update.mockClear();
     await expect(setAccess(form("me", "take"))).rejects.toThrow("redirect:/people?error=self");
     expect(update).not.toHaveBeenCalled();
+  });
+});
+
+describe("making an admin", () => {
+  const roleForm = (id: string, admin: "make" | "remove") => {
+    const f = new FormData();
+    f.set("id", id);
+    f.set("admin", admin);
+    return f;
+  };
+
+  it("is refused to a member, and never changes one's own role", async () => {
+    const update = vi.spyOn(prisma.user, "updateMany").mockResolvedValue({ count: 1 });
+    await as("USER");
+    await expect(setAdmin(roleForm("other", "make"))).rejects.toThrow("Forbidden");
+    await as("ADMIN");
+    await expect(setAdmin(roleForm("me", "remove"))).rejects.toThrow("redirect:/people?error=self");
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("needs a person with access, and leaves a developer alone", async () => {
+    const update = vi.spyOn(prisma.user, "updateMany").mockResolvedValue({ count: 1 });
+    await as("ADMIN");
+    await expect(setAdmin(roleForm("other", "make"))).rejects.toThrow("redirect:/people");
+    expect(update).toHaveBeenCalledWith({ where: { id: "other", active: true, role: "USER" }, data: { role: "ADMIN" } });
+    await expect(setAdmin(roleForm("other", "remove"))).rejects.toThrow("redirect:/people");
+    expect(update).toHaveBeenLastCalledWith({ where: { id: "other", role: "ADMIN" }, data: { role: "USER" } });
   });
 });

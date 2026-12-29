@@ -25,3 +25,27 @@ export async function setAccess(form: FormData) {
   revalidatePath("/people");
   redirect(count ? "/people" : "/people?error=gone");
 }
+
+/**
+ * Make a person who has access an admin, or a member again (Puja, 30 Dec 2026:
+ * management has full admin access). Admins and developers only, never one's own
+ * role, and a developer's role is not touched.
+ */
+export async function setAdmin(form: FormData) {
+  const session = await getCurrentSession();
+  if (!managesPeople(session)) throw new Error("Forbidden");
+
+  const id = String(form.get("id") ?? "");
+  const make = form.get("admin") === "make";
+
+  if (id === session.user.id) redirect("/people?error=self");
+
+  const { count } = await prisma.user.updateMany({
+    where: make ? { id, active: true, role: "USER" } : { id, role: "ADMIN" },
+    data: { role: make ? "ADMIN" : "USER" },
+  });
+  console.log(`[Access] ${session.user.id} ${make ? "made admin" : "took admin from"}: ${id}`);
+
+  revalidatePath("/people");
+  redirect(count ? "/people" : "/people?error=gone");
+}
