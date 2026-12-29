@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { setSession } from "../helpers/session";
 import { NextRequest } from "next/server";
 
 import { prisma } from "@/lib/prisma";
@@ -28,6 +29,11 @@ const row = (over: Record<string, unknown> = {}) => ({
 });
 
 beforeEach(() => vi.mocked(prisma.$queryRaw).mockReset().mockResolvedValue([]));
+
+// Every contact, scan and map route needs a session.
+beforeEach(async () => {
+  await setSession();
+});
 
 describe("GET /api/locations/points", () => {
   it("returns one point per location with a City, State label and the contact totals", async () => {

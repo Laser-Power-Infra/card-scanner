@@ -11,6 +11,7 @@ import { clearSession, setSession } from "../helpers/session";
 import { GET as contactsGET } from "@/app/api/contacts/route";
 import { GET as scanGET, POST as scanPOST } from "@/app/api/scan/route";
 import { GET as profileGET } from "@/app/api/profile/[id]/route";
+import { GET as drawerProfileGET } from "@/app/api/contacts/[id]/profile/route";
 import { POST as enrichPOST } from "@/app/api/profile/enrich/route";
 import { PATCH as contactPatch } from "@/app/api/contacts/[id]/route";
 import { PATCH as contactsBatchPATCH } from "@/app/api/contacts/batch/route";
@@ -71,6 +72,54 @@ type ProtectedCase = {
  * the moment it diverges from what is actually on disk.
  */
 const PROTECTED: ProtectedCase[] = [
+  {
+    file: "app/api/contacts/route.ts",
+    verb: "GET",
+    label: "GET /api/contacts",
+    invoke: () => contactsGET(req("/api/contacts")),
+  },
+  {
+    file: "app/api/contacts/[id]/profile/route.ts",
+    verb: "GET",
+    label: "GET /api/contacts/[id]/profile",
+    invoke: () => drawerProfileGET(req("/api/contacts/probe-id/profile"), { params: Promise.resolve({ id: "probe-id" }) } as never),
+  },
+  {
+    file: "app/api/profile/[id]/route.ts",
+    verb: "GET",
+    label: "GET /api/profile/[id]",
+    invoke: () => profileGET(req("/api/profile/probe-id"), { params: Promise.resolve({ id: "probe-id" }) } as never),
+  },
+  {
+    file: "app/api/scan/route.ts",
+    verb: "GET",
+    label: "GET /api/scan",
+    invoke: () => scanGET(),
+  },
+  {
+    file: "app/api/scan/route.ts",
+    verb: "POST",
+    label: "POST /api/scan",
+    invoke: () => scanPOST(req("/api/scan", { method: "POST", body: new FormData() })),
+  },
+  {
+    file: "app/api/locations/resolve/route.ts",
+    verb: "POST",
+    label: "POST /api/locations/resolve",
+    invoke: () => resolvePOST(req("/api/locations/resolve", { method: "POST" })),
+  },
+  {
+    file: "app/api/locations/cache-check/route.ts",
+    verb: "POST",
+    label: "POST /api/locations/cache-check",
+    invoke: () => cacheCheckPOST(req("/api/locations/cache-check", { method: "POST" })),
+  },
+  {
+    file: "app/api/locations/points/route.ts",
+    verb: "GET",
+    label: "GET /api/locations/points",
+    invoke: () => pointsGET(req("/api/locations/points")),
+  },
   {
     file: "app/api/profile/enrich/route.ts",
     verb: "POST",
@@ -330,11 +379,8 @@ describe("SEC-01: an unauthenticated caller is refused before route logic runs",
   });
 
   it("validates the upload on POST /api/scan before anything billable runs", async () => {
-    // This case used to assert 401, and it cannot any more: /api/scan is public
-    // by decision, so there is no guard to sit ahead of the body read. The
-    // property it was actually protecting survives the change and is now the
-    // only thing standing between an anonymous caller and a billable call, so it
-    // is asserted in its new form: validation happens first.
+    await setSession();
+    // Behind the session check, validation still comes before the billable call.
     //
     // tests/setup.ts replaces the openai default export with a class that throws
     // on construction, so a route that reached extractCardFromImage() answers
@@ -360,6 +406,7 @@ describe("SEC-01: an unauthenticated caller is refused before route logic runs",
   });
 
   it("sends a well-formed image past validation into the OpenAI path", async () => {
+    await setSession();
     // The other half of the case above, and the reason the two together matter:
     // 400 and 415 must be reachable without a billable call, but a real PNG must
     // NOT be turned away by them. 500 here is the openai mock throwing on
@@ -377,97 +424,13 @@ describe("SEC-01: an unauthenticated caller is refused before route logic runs",
     expect([400, 401, 415]).not.toContain(response.status);
   });
 
-  it("does not leak contact data from GET /api/contacts when the read is refused", async () => {
-    // The shape this test used to have, kept in spirit but pointed at a route
-    // that still refuses. /api/contacts is public now, so it cannot assert a 401;
-    // /api/profile/enrich can, and it is the remaining anonymous-reachable
-    // handler that touches an OpenAI client.
+  it("gives nothing but the fixed error from POST /api/profile/enrich when refused", async () => {
     const response = await enrichPOST(req("/api/profile/enrich", { method: "POST" }));
     const body = await response.text();
 
     expect(response.status).toBe(401);
     expect(body).not.toContain("summary");
     expect(JSON.parse(body)).toEqual(UNAUTHORIZED_BODY);
-  });
-});
-
-/**
- * SEC-07: the public-by-decision surface is genuinely reachable, and the
- * six handlers that moved are the ones that moved.
- *
- * Separate from SEC-01/02/03 on purpose. This file proves that the protected
- * set refuses and the public set answers; it does not care which route is in
- * which set beyond the derived comparison. The reachability of the newly public
- * routes is asserted here so that removing a guard from `requireApiSession`
- * without adding the exact path to `PUBLIC_API_PATHS` -- the half of the change
- * that is easy to forget -- is caught from the behavioural side too.
- */
-describe("SEC-07: the public-by-decision routes answer an anonymous caller", () => {
-  const ANONYMOUS_REACHABLE: ProtectedCase[] = [
-    {
-      file: "app/api/contacts/route.ts",
-      verb: "GET",
-      label: "GET /api/contacts",
-      invoke: () => contactsGET(req("/api/contacts")),
-    },
-    {
-      file: "app/api/scan/route.ts",
-      verb: "GET",
-      label: "GET /api/scan",
-      invoke: () => scanGET(),
-    },
-    {
-      file: "app/api/profile/[id]/route.ts",
-      verb: "GET",
-      label: "GET /api/profile/[id]",
-      invoke: () =>
-        profileGET(req("/api/profile/abc"), {
-          params: Promise.resolve({ id: "abc" }),
-        } as never),
-    },
-    {
-      file: "app/api/scan/route.ts",
-      verb: "POST",
-      label: "POST /api/scan",
-      invoke: () => scanPOST(req("/api/scan", { method: "POST" })),
-    },
-    {
-      file: "app/api/locations/resolve/route.ts",
-      verb: "POST",
-      label: "POST /api/locations/resolve",
-      invoke: () => resolvePOST(req("/api/locations/resolve", { method: "POST" })),
-    },
-    {
-      file: "app/api/locations/cache-check/route.ts",
-      verb: "POST",
-      label: "POST /api/locations/cache-check",
-      invoke: () => cacheCheckPOST(req("/api/locations/cache-check", { method: "POST" })),
-    },
-    {
-      file: "app/api/locations/points/route.ts",
-      verb: "GET",
-      label: "GET /api/locations/points",
-      invoke: () => pointsGET(req("/api/locations/points")),
-    },
-  ];
-
-  it.each(ANONYMOUS_REACHABLE)(
-    "$label is not refused with no session",
-    async ({ invoke }) => {
-      const response = await invoke();
-
-      expect(response.status).not.toBe(401);
-    }
-  );
-
-  it("serves the contact list from Prisma with no session at all", async () => {
-    // Proof the handler's own logic ran, which is the point: not-401 would also
-    // be satisfied by a route that threw before doing anything.
-    const response = await contactsGET(req("/api/contacts"));
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ items: [], total: 0 });
-    expect(vi.mocked(prisma.contact.findMany)).toHaveBeenCalledTimes(1);
   });
 });
 

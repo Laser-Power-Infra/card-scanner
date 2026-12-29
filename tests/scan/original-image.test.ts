@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setSession } from "../helpers/session";
 import { NextRequest } from "next/server";
 
 import type { CardData } from "@/types/card";
@@ -132,6 +133,11 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.clearAllMocks();
+});
+
+// Every contact, scan and map route needs a session.
+beforeEach(async () => {
+  await setSession();
 });
 
 describe("a new scan stores the original image in S3 and on the contact", () => {

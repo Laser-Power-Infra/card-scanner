@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { requireApiSession } from "@/lib/permissions";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { FROM, buildContactsWhere } from "@/lib/contacts-query";
 import type { LocationPoint, LocationPointsResponse } from "@/types/card";
@@ -29,6 +30,9 @@ const labelOf = (r: Row) => {
 };
 
 export async function GET(req: NextRequest) {
+  const denied = await requireApiSession();
+  if (denied) return denied;
+
   // Public by decision, like /api/contacts: the card fields and addresses it
   // exposes are already world-readable. See PUBLIC_API_PATHS in
   // lib/permissions.ts. Only map-facing fields are selected: no enrichment, no

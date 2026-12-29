@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { setSession } from "../helpers/session";
 import { NextRequest } from "next/server";
 
 import { prisma } from "@/lib/prisma";
@@ -11,6 +12,11 @@ const calls = () =>
   vi.mocked(prisma.$queryRaw).mock.calls.map((c) => c[0] as unknown as { sql: string; values: unknown[] });
 
 beforeEach(() => vi.mocked(prisma.$queryRaw).mockClear());
+
+// Every contact, scan and map route needs a session.
+beforeEach(async () => {
+  await setSession();
+});
 
 describe("GET /api/contacts", () => {
   it("clamps page and pageSize", async () => {

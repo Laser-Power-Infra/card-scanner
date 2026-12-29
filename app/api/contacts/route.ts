@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getCurrentSession } from "@/lib/permissions";
+import { getCurrentSession, requireApiSession } from "@/lib/permissions";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { BLANK } from "@/lib/contact";
 import { FACETS, FROM, SCALAR, buildContactsWhere } from "@/lib/contacts-query";
@@ -14,10 +14,9 @@ const clampInt = (v: string | null, def: number, min: number, max: number) =>
   Math.min(Math.max(Number.parseInt(v ?? "", 10) || def, min), max);
 
 export async function GET(req: NextRequest) {
-  // Not `requireApiSession()`: the directory is public by decision, and this
-  // route shapes its response instead of refusing. An anonymous caller gets the
-  // contact rows with `enrichment` narrowed to `status` -- enough for the
-  // Enriched/Pending column and its filter, and nothing else.
+  const denied = await requireApiSession();
+  if (denied) return denied;
+
   const session = await getCurrentSession();
 
   try {
