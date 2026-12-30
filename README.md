@@ -50,8 +50,8 @@ contact, with no retyping.
   does the research and writes the result back. The panel polls for it.
 - **Export.** The filtered list exports as a `.vcf` file that opens directly in
   Contacts.
-- **Accounts.** Email + password sign-in with NextAuth, plus register, forgot
-  password and reset password pages. A new account shows nothing until an admin
+- **Accounts.** Email + password sign-in with NextAuth, plus a register
+  page. A forgotten password is reset by an admin on the People page. A new account shows nothing until an admin
   gives it access on the People page.
 
 Nothing is written to disk. Images are base64-encoded in memory, read by the
@@ -117,7 +117,7 @@ One Next.js app. There is no separate backend service.
 |  Browser                                                            |
 |                                                                      |
 |  app/page.tsx  -- upload, search, filters, 3 view modes, vCard       |
-|  auth pages    -- login, register, forgot-password, reset-password    |
+|  auth pages    -- login, register, forgot-password, force-reset       |
 |  /dashboard    -- shell, placeholder numbers                         |
 |  /directory    -- shell over hardcoded sample data (not wired up)    |
 |  /admin        -- shell, ADMIN only, placeholder numbers             |
@@ -291,8 +291,8 @@ card-scanner/
 |   |-- actions/
 |   |   `-- profile-collection.ts     "use server". DEVELOPER-only publishes.
 |   |-- login/ register/              Auth pages
-|   |-- forgot-password/              Auth pages
-|   |-- reset-password/               Auth pages
+|   |-- forgot-password/              Says who resets a password
+|   |-- force-reset/                  Choose your own after a one-time password
 |   |-- dashboard/                    Shell, placeholder numbers
 |   |-- directory/                    Shell, hardcoded sample data
 |   |-- admin/                        Shell, ADMIN only
@@ -309,8 +309,7 @@ card-scanner/
 |       `-- auth/
 |           |-- [...nextauth]/        NextAuth handler
 |           |-- register/             POST sign up
-|           |-- forgot-password/      POST request a reset
-|           `-- reset-password/       POST consume a reset
+|           `-- force-reset/          POST choose your own password
 |
 |-- components/                      18 client components, flat, no index.ts
 |-- context/AuthProvider.tsx         SessionProvider wrapper
@@ -362,8 +361,6 @@ they catch and return a status code.
 | `/api/health` | GET | Liveness. Returns status, uptime, timestamp. CORS open. |
 | `/api/auth/*` | GET/POST | NextAuth: sign in, sign out, session, csrf. |
 | `/api/auth/register` | POST | Create a user. Email + name + password, min 8 chars. |
-| `/api/auth/forgot-password` | POST | Issue a reset token. Always answers the same way, so it cannot be used to discover which emails exist. |
-| `/api/auth/reset-password` | POST | Consume a token, set a new password. |
 
 ### Needs a session
 
@@ -619,12 +616,6 @@ Things that are true today and worth knowing before you build on this.
   `app/api/auth/[...nextauth]/route.ts` each define a full `NextAuthOptions`
   object, and they have already drifted (one trims and lowercases the email,
   the other does not). Tracked as STR-03, deferred.
-- **No password-reset email.** `/api/auth/forgot-password` prints the reset
-  link to the server console **and returns it in the response body**, so
-  anyone who knows an email can reset that account. There is a `TODO` to add a
-  mail provider. This is the highest-priority thing on the list.
-- **Password rules disagree.** Registration requires 8 characters, reset
-  requires 6.
 - **No tenant model.** `Contact` has no `userId`. Every signed-in user sees and
   edits the same global contact list. Access is role-based only, never
   user-scoped.
@@ -641,7 +632,7 @@ Things that are true today and worth knowing before you build on this.
 - **No rate limiting** on `/api/scan` or the geocode endpoints. Both spend
   money. Phase 3 of the roadmap addresses this.
 - **Sensitive values reach the logs.** The RabbitMQ connection string (with
-  its password), extracted card PII, and the password-reset link are all
+  its password) and extracted card PII are
   printed to stdout.
 - **`/dashboard`, `/directory` and `/admin` are placeholders.** They render
   hardcoded numbers. The navbar links to them are commented out.

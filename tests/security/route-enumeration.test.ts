@@ -38,11 +38,8 @@ const API_DIR = resolve(REPO_ROOT, "app", "api");
  */
 const EXPECTED_ROUTE_FILES = [
   "app/api/auth/[...nextauth]/route.ts",
-  "app/api/auth/confirm-reset/route.ts",
   "app/api/auth/force-reset/route.ts",
-  "app/api/auth/forgot-password/route.ts",
   "app/api/auth/register/route.ts",
-  "app/api/auth/reset-password/route.ts",
   "app/api/contacts/route.ts",
   "app/api/contacts/[id]/route.ts",
   "app/api/contacts/[id]/profile/route.ts",

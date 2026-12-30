@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { setAccess, setAdmin } from "@/app/actions/people";
+import ResetPasswordButton from "@/components/ResetPasswordButton";
 import { getCurrentSession, managesPeople } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 
@@ -111,6 +112,9 @@ export default async function PeoplePage({
                           {p.role === "ADMIN" ? "Remove admin" : "Make admin"}
                         </button>
                       </form>
+                    )}
+                    {(p.role !== "DEVELOPER" || session.user.role === "DEVELOPER") && (
+                      <ResetPasswordButton id={p.id} email={p.email} />
                     )}
                     </div>
                   )}

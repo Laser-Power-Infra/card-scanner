@@ -48,8 +48,7 @@ export default withAuth(
         if (
           pathname === "/login" ||
           pathname === "/register" ||
-          pathname.startsWith("/forgot-password") ||
-          pathname.startsWith("/reset-password") ||
+          pathname === "/forgot-password" ||
           pathname === "/force-reset" ||
           pathname.startsWith("/api/auth")
         ) {
