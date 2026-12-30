@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { setAccess, setAdmin } from "@/app/actions/people";
+import bcrypt from "bcryptjs";
+
+import { resetPassword, setAccess, setAdmin } from "@/app/actions/people";
 import { requireApiSession } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 
@@ -85,5 +87,43 @@ describe("making an admin", () => {
     expect(update).toHaveBeenCalledWith({ where: { id: "other", active: true, role: "USER" }, data: { role: "ADMIN" } });
     await expect(setAdmin(roleForm("other", "remove"))).rejects.toThrow("redirect:/people");
     expect(update).toHaveBeenLastCalledWith({ where: { id: "other", role: "ADMIN" }, data: { role: "USER" } });
+  });
+});
+
+describe("resetting a password", () => {
+  const idForm = (id: string) => {
+    const f = new FormData();
+    f.set("id", id);
+    return f;
+  };
+
+  it("is refused to a member, and never changes one's own", async () => {
+    const update = vi.spyOn(prisma.user, "updateMany").mockResolvedValue({ count: 1 });
+    await as("USER");
+    await expect(resetPassword({}, idForm("other"))).rejects.toThrow("Forbidden");
+    await as("ADMIN", false);
+    await expect(resetPassword({}, idForm("other"))).rejects.toThrow("Forbidden");
+    await as("ADMIN");
+    expect((await resetPassword({}, idForm("me"))).error).toBeTruthy();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("gives a new random password each time, stored hashed, to be changed at log in", async () => {
+    const update = vi.spyOn(prisma.user, "updateMany").mockResolvedValue({ count: 1 });
+    await as("ADMIN");
+    const first = await resetPassword({}, idForm("other"));
+    const second = await resetPassword({}, idForm("other"));
+    expect(first.password).toHaveLength(12);
+    expect(second.password).not.toBe(first.password);
+    const call = update.mock.calls[0][0] as { where: unknown; data: { password: string; mustResetPassword: boolean } };
+    expect(call.where).toEqual({ id: "other", role: { not: "DEVELOPER" } });
+    expect(call.data.mustResetPassword).toBe(true);
+    expect(await bcrypt.compare(first.password!, call.data.password)).toBe(true);
+  });
+
+  it("shows no password when nothing was changed", async () => {
+    vi.spyOn(prisma.user, "updateMany").mockResolvedValue({ count: 0 });
+    await as("ADMIN");
+    expect(await resetPassword({}, idForm("gone"))).toEqual({ error: "This password could not be reset." });
   });
 });

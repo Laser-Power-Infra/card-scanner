@@ -2,8 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import bcrypt from "bcryptjs";
 
-import { getCurrentSession, managesPeople } from "@/lib/permissions";
+import { oneTimePassword } from "@/lib/oneTimePassword";
+import { getCurrentSession, managesPeople, Role } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -48,4 +50,30 @@ export async function setAdmin(form: FormData) {
 
   revalidatePath("/people");
   redirect(count ? "/people" : "/people?error=gone");
+}
+
+export type ResetResult = { password?: string; error?: string };
+
+/**
+ * Give a person a random one-time password, shown once to the admin who asked
+ * (Puja, 30 Dec 2026: only an admin resets a password). The person must choose
+ * their own at the next log in. Never one's own, and a developer's password is
+ * reset only by a developer.
+ */
+export async function resetPassword(_: ResetResult, form: FormData): Promise<ResetResult> {
+  const session = await getCurrentSession();
+  if (!managesPeople(session)) throw new Error("Forbidden");
+
+  const id = String(form.get("id") ?? "");
+  if (id === session.user.id) return { error: "You cannot reset your own password here." };
+
+  const password = oneTimePassword();
+  const { count } = await prisma.user.updateMany({
+    where: session.user.role === Role.DEVELOPER ? { id } : { id, role: { not: "DEVELOPER" } },
+    data: { password: await bcrypt.hash(password, 10), mustResetPassword: true },
+  });
+  if (!count) return { error: "This password could not be reset." };
+
+  console.log(`[Access] ${session.user.id} reset the password of: ${id}`);
+  return { password };
 }

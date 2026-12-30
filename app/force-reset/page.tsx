@@ -1,13 +1,11 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { Lock, Eye, EyeOff, Loader2, CheckCircle, ArrowLeft } from "lucide-react";
 
 export default function ForceResetPage() {
-  const router = useRouter();
   const { update } = useSession();
 
   const [newPassword, setNewPassword] = useState("");
@@ -41,7 +39,7 @@ export default function ForceResetPage() {
     }
 
     if (newPassword === defaultPassword) {
-      setError("New password must be different from the default password.");
+      setError("New password must be different from the one-time password.");
       return;
     }
 
@@ -68,7 +66,8 @@ export default function ForceResetPage() {
       await update();
 
       setTimeout(() => {
-        router.push("/");
+        // A full page load, so the middleware sees the refreshed cookie.
+        window.location.assign("/");
       }, 2000);
     } catch (err) {
       console.error(err);
@@ -86,7 +85,7 @@ export default function ForceResetPage() {
             Set new password
           </h1>
           <p className="mt-2 text-sm text-stone-500">
-            You logged in with a temporary password. Choose a new one.
+            You logged in with a one-time password. Choose a new one.
           </p>
         </div>
 
@@ -106,14 +105,14 @@ export default function ForceResetPage() {
 
           <div>
             <label className="block text-sm font-medium text-ink mb-2">
-              Default password
+              One-time password
             </label>
             <div className="relative">
               <Lock className="absolute left-3 top-3.5 text-stone-400" size={18} />
               <input
                 type="text"
                 required
-                placeholder="Enter the default password you received"
+                placeholder="The password the admin gave you"
                 value={defaultPassword}
                 onChange={(e) => setDefaultPassword(e.target.value)}
                 className="w-full rounded-xl border border-stone-200 bg-white py-3 text-ink placeholder:text-stone-400 transition duration-200 pl-10 pr-4 outline-none focus:border-accent-500 focus:ring-4 focus:ring-accent-500/10"

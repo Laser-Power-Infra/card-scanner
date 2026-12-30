@@ -4,7 +4,6 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { getCurrentSession } from "@/lib/permissions";
 import { isHttps } from "@/lib/httpsCheck";
-import { clearRateLimit } from "@/lib/rateLimit";
 
 export async function POST(req: Request) {
   if (!isHttps(req as any)) {
@@ -27,7 +26,7 @@ export async function POST(req: Request) {
 
     if (!newPassword || !defaultPassword) {
       return NextResponse.json(
-        { success: false, message: "New password and default password are required." },
+        { success: false, message: "New password and one-time password are required." },
         { status: 400 }
       );
     }
@@ -41,7 +40,7 @@ export async function POST(req: Request) {
 
     if (newPassword === defaultPassword) {
       return NextResponse.json(
-        { success: false, message: "New password must be different from the default password." },
+        { success: false, message: "New password must be different from the one-time password." },
         { status: 400 }
       );
     }
@@ -64,6 +63,13 @@ export async function POST(req: Request) {
       );
     }
 
+    if (!user.password || !(await bcrypt.compare(defaultPassword, user.password))) {
+      return NextResponse.json(
+        { success: false, message: "The one-time password is not right." },
+        { status: 400 }
+      );
+    }
+
     const hashedPassword = await bcrypt.hash(newPassword, 10);
 
     await prisma.user.update({
@@ -73,8 +79,6 @@ export async function POST(req: Request) {
         mustResetPassword: false,
       },
     });
-
-    clearRateLimit(`forgot-password:${session.user.email}`);
 
     return NextResponse.json({
       success: true,

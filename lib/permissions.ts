@@ -13,14 +13,14 @@ export enum Role {
  * The exact routes reachable without a session. Everything else under /api/ is
  * gated by requireApiSession.
  *
- * Every entry is public by NATURE: liveness, and the NextAuth registration and
- * password-reset handlers. They carry no contact data. Contacts, scans and the
+ * Every entry is public by NATURE: liveness, and the NextAuth and
+ * registration handlers. They carry no contact data. Contacts, scans and the
  * map were once public by decision; nothing is shown without a login now
  * (29 Dec 2026), so do not add a data route here.
  *
  * Exact paths, NOT prefixes, and that is the whole point. `/api/auth` is a
- * namespace, not a leaf: it already contains four routes and nothing stops a
- * fifth. Under the old prefix list, dropping `app/api/auth/admin-export/route.ts`
+ * namespace, not a leaf: it already contains several routes and nothing stops
+ * another. Under the old prefix list, dropping `app/api/auth/admin-export/route.ts`
  * -- a handler returning every Contact row with no guard at all -- was silently
  * exempted, and the boundary suite reported it green, because a grep for the
  * string `requireApiSession` in the source is satisfied by a route that has no
@@ -43,9 +43,6 @@ export const PUBLIC_API_PATHS = [
   "/api/health",
   "/api/auth/probe",
   "/api/auth/register",
-  "/api/auth/forgot-password",
-  "/api/auth/reset-password",
-  "/api/auth/confirm-reset",
 ] as const;
 
 /**
