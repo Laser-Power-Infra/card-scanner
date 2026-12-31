@@ -1,6 +1,7 @@
 // Small, framework-free helpers shared by the directory and the profile page.
 
 import { deriveStateCountry } from "@/lib/location";
+import { personKey } from "@/lib/samePerson";
 
 type VCardInput = {
   fullName: string | null;
@@ -116,15 +117,18 @@ type KeyFields = {
 };
 
 /**
- * Identity key mirroring the old directory dedupe: email, else phone, else name|company.
+ * Identity key: email, else phone, each with the person's name; else name|company.
+ * The name is part of it because colleagues share an office phone or a common email.
  * The newest row per key stays active. Null for an empty row so blanks never collapse together.
  */
 export function dedupeKey(c: KeyFields): string | null {
   const email = (c.emails && c.emails[0]) || "";
   const phone = (c.mobileNumbers && c.mobileNumbers[0]) || (c.telephoneNumbers && c.telephoneNumbers[0]) || "";
   const nameCompany = `${c.fullName || ""}|${c.company || ""}`;
-  if (email) return `email:${email.toLowerCase()}`;
-  if (phone) return `phone:${phone.replace(/\s|\+|-/g, "")}`;
+  const person = personKey(c.fullName);
+  const who = person && `|${person}`;
+  if (email) return `email:${email.toLowerCase()}${who}`;
+  if (phone) return `phone:${phone.replace(/\s|\+|-/g, "")}${who}`;
   if (nameCompany === "|") return null;
   return `namecomp:${nameCompany.toLowerCase()}`;
 }
