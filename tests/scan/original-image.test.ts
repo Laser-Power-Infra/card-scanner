@@ -126,7 +126,7 @@ beforeEach(() => {
   vi.mocked(buildOriginalImageKey).mockReturnValue(KEY);
   vi.mocked(uploadOriginalImage).mockResolvedValue(undefined);
   vi.mocked(deleteOriginalImage).mockResolvedValue(undefined);
-  vi.mocked(prisma.contact.findFirst).mockResolvedValue(null);
+  vi.mocked(prisma.contact.findMany).mockResolvedValue([]);
   vi.mocked(prisma.contact.create).mockResolvedValue({ id: "contact_new" } as never);
   vi.mocked(prisma.contact.update).mockResolvedValue({ id: "contact_existing" } as never);
 });
@@ -235,11 +235,11 @@ describe("two photos are read as one card and both are stored", () => {
   });
 
   it("fills a missing back image without replacing the front", async () => {
-    vi.mocked(prisma.contact.findFirst).mockResolvedValue(
+    vi.mocked(prisma.contact.findMany).mockResolvedValue([
       existingContact({
         originalImageUrl: "https://storage.test/card-images/contacts/2025/01/front.png",
-      })
-    );
+      }),
+    ]);
 
     const response = await scanPOST(req(twoImageUpload()));
     const body = await response.json();
@@ -252,12 +252,12 @@ describe("two photos are read as one card and both are stored", () => {
   });
 
   it("uploads nothing when the contact already has both photos", async () => {
-    vi.mocked(prisma.contact.findFirst).mockResolvedValue(
+    vi.mocked(prisma.contact.findMany).mockResolvedValue([
       existingContact({
         originalImageUrl: "https://storage.test/card-images/contacts/2025/01/front.png",
         originalBackImageUrl: "https://storage.test/card-images/contacts/2025/01/back.png",
-      })
-    );
+      }),
+    ]);
 
     const response = await scanPOST(req(twoImageUpload()));
     const body = await response.json();
@@ -382,7 +382,7 @@ describe("a failed write does not leave an orphaned object", () => {
   });
 
   it("deletes the uploaded object when the merge update fails", async () => {
-    vi.mocked(prisma.contact.findFirst).mockResolvedValue(existingContact());
+    vi.mocked(prisma.contact.findMany).mockResolvedValue([existingContact()]);
     vi.mocked(prisma.contact.update).mockRejectedValueOnce(new Error("deadlock detected"));
 
     const response = await scanImage();
@@ -405,11 +405,11 @@ describe("a failed write does not leave an orphaned object", () => {
 
 describe("an existing contact's image reference is never overwritten", () => {
   it("uploads nothing and writes nothing when a repeat scan adds no new field", async () => {
-    vi.mocked(prisma.contact.findFirst).mockResolvedValue(
+    vi.mocked(prisma.contact.findMany).mockResolvedValue([
       existingContact({
         originalImageUrl: "https://storage.test/card-images/contacts/2025/01/original.png",
-      })
-    );
+      }),
+    ]);
 
     const response = await scanImage();
     const body = await response.json();
@@ -426,12 +426,12 @@ describe("an existing contact's image reference is never overwritten", () => {
   });
 
   it("leaves the stored key alone while merging genuinely new fields", async () => {
-    vi.mocked(prisma.contact.findFirst).mockResolvedValue(
+    vi.mocked(prisma.contact.findMany).mockResolvedValue([
       existingContact({
         emails: [],
         originalImageUrl: "https://storage.test/card-images/contacts/2025/01/original.png",
-      })
-    );
+      }),
+    ]);
 
     const response = await scanImage();
     const body = await response.json();
@@ -449,7 +449,7 @@ describe("an existing contact's image reference is never overwritten", () => {
   });
 
   it("fills a missing image reference, treating it like any other new field", async () => {
-    vi.mocked(prisma.contact.findFirst).mockResolvedValue(existingContact());
+    vi.mocked(prisma.contact.findMany).mockResolvedValue([existingContact()]);
 
     const response = await scanImage();
     const body = await response.json();
@@ -459,6 +459,31 @@ describe("an existing contact's image reference is never overwritten", () => {
     expect(writeData(prisma.contact.update)).toMatchObject({
       originalImageUrl: IMAGE_URL,
     });
+  });
+});
+
+describe("colleagues who share a number or an email stay two people", () => {
+  it("saves the second person as a new contact", async () => {
+    vi.mocked(prisma.contact.findMany).mockResolvedValue([existingContact({ fullName: "Charles Babbage" })]);
+
+    const body = await (await scanImage()).json();
+
+    expect(body.success).toBe(true);
+    expect(prisma.contact.create).toHaveBeenCalledTimes(1);
+    expect(writeData(prisma.contact.create).fullName).toBe(CARD.fullName);
+    expect(prisma.contact.update).not.toHaveBeenCalled();
+  });
+
+  it("finds the right one among several who share it", async () => {
+    vi.mocked(prisma.contact.findMany).mockResolvedValue([
+      existingContact({ id: "colleague", fullName: "Charles Babbage" }),
+      existingContact({ id: "right_one" }),
+    ]);
+
+    await scanImage();
+
+    expect(prisma.contact.create).not.toHaveBeenCalled();
+    expect(lastArgs<{ where: { id: string } }>(prisma.contact.update).where.id).toBe("right_one");
   });
 });
 

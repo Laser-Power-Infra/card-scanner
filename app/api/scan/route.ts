@@ -2,6 +2,7 @@ import { NextRequest, NextResponse, after } from "next/server";
 import { extractCardFromImage, extractCardFromImages, type CardImage } from "@/lib/extractCard";
 import type { ScanResponse } from "@/types/card";
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@/lib/generated/prisma/client";
 import { requireApiSession } from "@/lib/permissions";
 import {
   publishContactEnrichment,
@@ -17,6 +18,7 @@ import {
   uploadOriginalImage,
 } from "@/lib/s3";
 import { contactDerivedFields, dedupeKey } from "@/lib/contact";
+import { personKey, samePerson } from "@/lib/samePerson";
 import * as XLSX from "xlsx";
 
 async function preCacheLocation(locationText?: string | null) {
@@ -242,6 +244,41 @@ async function persistWithImageCleanup<T>(
   }
 }
 
+type MatchClause = Prisma.ContactWhereInput;
+
+/**
+ * The active contact that is this very person. The clauses find everyone who
+ * shares an email or a number, colleagues included; the name then decides.
+ */
+async function findSamePerson(clauses: MatchClause[], fullName: string | null) {
+  if (!clauses.length) return null;
+  const sharing = await prisma.contact.findMany({
+    where: { status: "active", OR: clauses },
+    orderBy: { createdAt: "desc" },
+  });
+  return (
+    sharing.find((c) => personKey(c.fullName) === personKey(fullName)) ??
+    sharing.find((c) => c.fullName && samePerson(c.fullName, fullName)) ??
+    sharing.find((c) => samePerson(c.fullName, fullName)) ??
+    null
+  );
+}
+
+/** What the card and the contact share, in words for the user. */
+function matchedOn(
+  card: { fullName: string | null; company: string | null; emails?: string[]; mobileNumbers?: string[]; telephoneNumbers?: string[] },
+  contact: { emails: string[]; mobileNumbers: string[]; telephoneNumbers: string[] }
+): string {
+  const digits = (n: string) => String(n).replace(/[^+0-9]/g, "");
+  const emails = new Set(contact.emails.map((e) => String(e).toLowerCase()));
+  const numbers = new Set([...contact.mobileNumbers, ...contact.telephoneNumbers].map(digits));
+  const email = (card.emails ?? []).find((e) => emails.has(String(e).toLowerCase()));
+  if (email) return `email (${email})`;
+  const phone = [...(card.mobileNumbers ?? []), ...(card.telephoneNumbers ?? [])].find((n) => digits(n) && numbers.has(digits(n)));
+  if (phone) return `phone (${phone})`;
+  return `name+company (${card.fullName} / ${card.company})`;
+}
+
 export async function POST(req: NextRequest) {
   const denied = await requireApiSession();
   if (denied) return denied;
@@ -377,7 +414,7 @@ export async function POST(req: NextRequest) {
             linkedin: scalar.linkedin,
           };
 
-          const orClauses: any[] = [];
+          const orClauses: MatchClause[] = [];
           for (const e of contactData.emails) orClauses.push({ emails: { has: e } });
           for (const m of contactData.mobileNumbers) orClauses.push({ mobileNumbers: { has: m } });
           for (const t of contactData.telephoneNumbers) orClauses.push({ telephoneNumbers: { has: t } });
@@ -393,9 +430,7 @@ export async function POST(req: NextRequest) {
           const key = dedupeKey(contactData);
           if (key) orClauses.push({ dedupeKey: key });
 
-          const exists = orClauses.length
-            ? await prisma.contact.findFirst({ where: { status: "active", OR: orClauses } })
-            : null;
+          const exists = await findSamePerson(orClauses, contactData.fullName);
 
           if (!exists) {
             const createdContact = await prisma.contact.create({
@@ -407,16 +442,7 @@ export async function POST(req: NextRequest) {
             created.push(createdContact);
           } else {
             // Track the duplicate for the user.
-            const existingEmails = new Set(
-              (exists.emails ?? []).map((e: string) => String(e).toLowerCase())
-            );
-            const matchedEmails = contactData.emails.filter(
-              (e) => existingEmails.has(String(e).toLowerCase())
-            );
-            const matchedBy =
-              matchedEmails.length > 0
-                ? `email (${matchedEmails[0]})`
-                : `name+company (${contactData.fullName} / ${contactData.company})`;
+            const matchedBy = matchedOn(contactData, exists);
 
             duplicates.push({
               row: rowIndex,
@@ -491,7 +517,7 @@ export async function POST(req: NextRequest) {
     const mobileCandidates = (data.mobileNumbers ?? []).map((m) => String(m).replace(/[^+0-9]/g, ""));
     const telCandidates = (data.telephoneNumbers ?? []).map((t) => String(t).replace(/[^+0-9]/g, ""));
 
-    const orClauses: any[] = [];
+    const orClauses: MatchClause[] = [];
     for (const e of emailCandidates) orClauses.push({ emails: { has: e } });
     for (const m of mobileCandidates) orClauses.push({ mobileNumbers: { has: m } });
     for (const t of telCandidates) orClauses.push({ telephoneNumbers: { has: t } });
@@ -500,9 +526,7 @@ export async function POST(req: NextRequest) {
     const key = dedupeKey({ ...data, emails: emailCandidates, mobileNumbers: mobileCandidates, telephoneNumbers: telCandidates });
     if (key) orClauses.push({ dedupeKey: key });
 
-    const existing = orClauses.length
-      ? await prisma.contact.findFirst({ where: { status: "active", OR: orClauses } })
-      : null;
+    const existing = await findSamePerson(orClauses, data.fullName);
 
     if (!existing) {
       // No match — create new record
@@ -563,10 +587,7 @@ export async function POST(req: NextRequest) {
 
     // If found, determine whether there is any new information to merge
     const existingEmails = new Set((existing.emails ?? []).map((e) => String(e).toLowerCase()));
-    const matchedEmails = (data.emails ?? []).filter((e) => existingEmails.has(String(e).toLowerCase()));
-    const matchedBy = matchedEmails.length > 0
-      ? `email (${matchedEmails[0]})`
-      : `name+company (${data.fullName} / ${data.company})`;
+    const matchedBy = matchedOn(data, existing);
     const existingMobiles = new Set((existing.mobileNumbers ?? []).map((m) => String(m).replace(/[^+0-9]/g, "")));
     const existingTels = new Set((existing.telephoneNumbers ?? []).map((t) => String(t).replace(/[^+0-9]/g, "")));
 
@@ -582,6 +603,7 @@ export async function POST(req: NextRequest) {
 
     // For scalar fields, update if incoming has data and existing doesn't
     if (data.jobTitle && !existing.jobTitle) fieldsToUpdate.jobTitle = data.jobTitle;
+    if (data.fullName && !existing.fullName) fieldsToUpdate.fullName = data.fullName;
     if (data.company && !existing.company) fieldsToUpdate.company = data.company;
     if (data.website && !existing.website) fieldsToUpdate.website = data.website;
     if (data.address && !existing.address) fieldsToUpdate.address = data.address;
