@@ -19,6 +19,7 @@ import {
 } from "@/lib/s3";
 import { contactDerivedFields, dedupeKey } from "@/lib/contact";
 import { personKey, samePerson } from "@/lib/samePerson";
+import { addNotes, cleanCard, doubtfulFields, faxLine, hasContent, jobChanges, metLine, type ReadCard } from "@/lib/cardReview";
 import * as XLSX from "xlsx";
 
 async function preCacheLocation(locationText?: string | null) {
@@ -86,6 +87,7 @@ const FIELD_ALIASES: Record<string, string[]> = {
   address: ["address", "street", "postal address"],
   companyLocation: ["location", "city", "state", "company location", "place"],
   linkedin: ["linkedin", "linkedin url", "linkedin profile"],
+  faxNumbers: ["fax", "fax no", "fax number"],
 };
 
 function normalizeHeader(h: string): string {
@@ -244,6 +246,16 @@ async function persistWithImageCleanup<T>(
   }
 }
 
+function parseObject(value: FormDataEntryValue | null): Record<string, string> | null {
+  if (typeof value !== "string") return null;
+  try {
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 type MatchClause = Prisma.ContactWhereInput;
 
 /**
@@ -256,8 +268,11 @@ async function findSamePerson(clauses: MatchClause[], fullName: string | null) {
     where: { status: "active", OR: clauses },
     orderBy: { createdAt: "desc" },
   });
+  const same = sharing.find((c) => personKey(c.fullName) === personKey(fullName));
+  // A card without a name could be any of the colleagues: only its own earlier scan counts.
+  if (!personKey(fullName)) return same ?? null;
   return (
-    sharing.find((c) => personKey(c.fullName) === personKey(fullName)) ??
+    same ??
     sharing.find((c) => c.fullName && samePerson(c.fullName, fullName)) ??
     sharing.find((c) => samePerson(c.fullName, fullName)) ??
     null
@@ -344,6 +359,7 @@ export async function POST(req: NextRequest) {
       const created: any[] = [];
       const createdIds: string[] = [];
       const duplicates: any[] = [];
+      let leftOut = 0;
 
       for (const sheetName of workbook.SheetNames) {
         const sheet = workbook.Sheets[sheetName];
@@ -383,6 +399,7 @@ export async function POST(req: NextRequest) {
             emails: new Set(),
             mobileNumbers: new Set(),
             telephoneNumbers: new Set(),
+            faxNumbers: new Set(),
           };
 
           for (const [colIndex, field] of fieldByCol.entries()) {
@@ -396,11 +413,7 @@ export async function POST(req: NextRequest) {
             }
           }
 
-          // Validation: only import rows with both name and company.
-          if (!scalar.fullName?.trim() || !scalar.company?.trim()) {
-            continue;
-          }
-
+          const notes = faxLine(Array.from(arrays.faxNumbers));
           const contactData = {
             fullName: scalar.fullName,
             jobTitle: scalar.jobTitle,
@@ -412,7 +425,15 @@ export async function POST(req: NextRequest) {
             address: scalar.address,
             companyLocation: scalar.companyLocation,
             linkedin: scalar.linkedin,
+            ...(notes && { rawNotes: notes }),
           };
+
+          // A row with only a name or only a company is kept, to be completed. One that names
+          // nobody is left out and counted; a fully empty row is not a row.
+          if (!hasContent({ ...contactData, otherSocials: [], rawNotes: null })) {
+            if (row.some((v: unknown) => v !== null && String(v).trim())) leftOut += 1;
+            continue;
+          }
 
           const orClauses: MatchClause[] = [];
           for (const e of contactData.emails) orClauses.push({ emails: { has: e } });
@@ -462,6 +483,7 @@ export async function POST(req: NextRequest) {
         success: true,
         data: created,
         duplicates,
+        leftOut,
       });
     }
 
@@ -487,26 +509,41 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const cardImages: CardImage[] = [];
+    // step "read": read the photos and answer, save nothing. step "check": compare a corrected card
+    // again. A `card` without a step is one a person has checked: it is saved as sent, not read again.
+    const step = formData.get("step");
+    const sentCard = formData.get("card");
+    let data: ReadCard;
 
-    for (const photo of photos) {
-      const arrayBuffer = await photo.arrayBuffer();
-      cardImages.push({
-        base64: Buffer.from(arrayBuffer).toString("base64"),
-        mediaType: photo.type,
-      });
+    if (typeof sentCard === "string") {
+      try {
+        data = cleanCard(JSON.parse(sentCard));
+      } catch {
+        return NextResponse.json({ success: false, error: "The card details could not be read." }, { status: 400 });
+      }
+    } else {
+      const cardImages: CardImage[] = [];
+
+      for (const photo of photos) {
+        const arrayBuffer = await photo.arrayBuffer();
+        cardImages.push({
+          base64: Buffer.from(arrayBuffer).toString("base64"),
+          mediaType: photo.type,
+        });
+      }
+
+      data =
+        cardImages.length === 1
+          ? await extractCardFromImage(cardImages[0].base64, cardImages[0].mediaType)
+          : await extractCardFromImages(cardImages);
     }
 
-    const data =
-      cardImages.length === 1
-        ? await extractCardFromImage(cardImages[0].base64, cardImages[0].mediaType)
-        : await extractCardFromImages(cardImages);
-
-    if (!data.fullName?.trim() || !data.company?.trim()) {
+    // While reading, an unreadable card still goes to the review window, where it can be typed in.
+    if (step !== "read" && !hasContent(data)) {
       return NextResponse.json(
         {
           success: false,
-          error: "No valid business card detected. Name and company are required.",
+          error: "Nothing to save. Give at least a name, a company, a phone or an email.",
         },
         { status: 400 }
       );
@@ -527,6 +564,19 @@ export async function POST(req: NextRequest) {
     if (key) orClauses.push({ dedupeKey: key });
 
     const existing = await findSamePerson(orClauses, data.fullName);
+
+    if (step === "read" || step === "check") {
+      return NextResponse.json({
+        success: true,
+        data,
+        check: {
+          doubtful: doubtfulFields(data),
+          known: existing && { id: existing.id, fullName: existing.fullName, changes: jobChanges(existing, data) },
+        },
+      });
+    }
+
+    const noteLines = [data.rawNotes, faxLine(data.faxNumbers), metLine(parseObject(formData.get("met")))];
 
     if (!existing) {
       // No match — create new record
@@ -565,7 +615,7 @@ export async function POST(req: NextRequest) {
 
             linkedin: data.linkedin,
 
-            rawNotes: data.rawNotes,
+            rawNotes: addNotes(null, noteLines),
 
             originalImageUrl: stored[0]?.url ?? null,
             originalBackImageUrl: stored[1]?.url ?? null,
@@ -610,15 +660,16 @@ export async function POST(req: NextRequest) {
     if (data.companyLocation && !existing.companyLocation) fieldsToUpdate.companyLocation = data.companyLocation;
     if (data.linkedin && !existing.linkedin) fieldsToUpdate.linkedin = data.linkedin;
 
-    // Merge rawNotes by appending new JSON if different
-    if (data.rawNotes && data.rawNotes !== existing.rawNotes) {
-      try {
-        const merged = { existing: JSON.parse(String(existing.rawNotes || "{}")), incoming: JSON.parse(String(data.rawNotes)) };
-        fieldsToUpdate.rawNotes = JSON.stringify(merged);
-      } catch {
-        fieldsToUpdate.rawNotes = data.rawNotes;
-      }
+    // The new job or company takes the place of the old one only where a person said so for this contact.
+    if (formData.get("known") === existing.id) {
+      const replace = formData.getAll("replace");
+      if (data.jobTitle && replace.includes("jobTitle")) fieldsToUpdate.jobTitle = data.jobTitle;
+      if (data.company && replace.includes("company")) fieldsToUpdate.company = data.company;
     }
+
+    // Notes only grow: each meeting and fax number is added once.
+    const notes = addNotes(existing.rawNotes, noteLines);
+    if (notes !== existing.rawNotes) fieldsToUpdate.rawNotes = notes;
 
     // A stored image is never replaced. A contact that already has a front or
     // back keeps it, so a repeat scan of the same card uploads nothing and

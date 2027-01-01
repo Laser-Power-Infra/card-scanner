@@ -4,6 +4,7 @@ import type { RootState } from "./index";
 import { createAppAsyncThunk } from "./withTypes";
 import { resizeImageFile } from "@/lib/resizeImage";
 import { MAX_CARD_PHOTOS } from "@/lib/scan";
+import type { Met, ReadCard } from "@/lib/cardReview";
 import { getAllDrafts, clearDraft } from "@/lib/draftStorage";
 import { validateContact } from "@/lib/validation";
 import type { ProfileTag } from "@/lib/queue/config";
@@ -152,10 +153,21 @@ export const loadMoreContacts = createAppAsyncThunk(
 
 const errMsg = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 
+/** A card a person has checked: saved as it is, not read again. */
+export interface CheckedCard {
+  files: File[];
+  card: ReadCard;
+  /** The contact the person's old-or-new answers belong to. */
+  known?: string;
+  replace: string[];
+  met: Met;
+}
+
 export const scanCards = createAppAsyncThunk(
   "contacts/scanCards",
-  async (files: File[], { dispatch, rejectWithValue }) => {
+  async (arg: File[] | CheckedCard, { dispatch, rejectWithValue }) => {
     try {
+      const files = Array.isArray(arg) ? arg : arg.files;
       const photos = files.slice(0, MAX_CARD_PHOTOS);
 
       if (photos.length === 0) {
@@ -167,6 +179,13 @@ export const scanCards = createAppAsyncThunk(
       for (const file of photos) {
         const uploadFile = file.type.startsWith("image/") ? await resizeImageFile(file) : file;
         formData.append("images", uploadFile);
+      }
+
+      if (!Array.isArray(arg)) {
+        formData.append("card", JSON.stringify(arg.card));
+        formData.append("met", JSON.stringify(arg.met));
+        if (arg.known) formData.append("known", arg.known);
+        for (const field of arg.replace) formData.append("replace", field);
       }
 
       const res = await fetch("/api/scan", { method: "POST", body: formData });
@@ -215,14 +234,16 @@ export const importSpreadsheet = createAppAsyncThunk(
 
       const imported = Array.isArray(json.data) ? json.data : [json.data];
       const duplicates = (json.duplicates ?? []) as unknown as DuplicateDetail[];
+      const leftOut = json.leftOut ?? 0;
+      const leftOutText = leftOut ? ` ${leftOut} row${leftOut !== 1 ? "s" : ""} left out: no name, company, phone or email.` : "";
 
       if (imported.length === 0 && duplicates.length === 0) {
-        throw new Error("No valid rows found. Name and company are required per row.");
+        throw new Error(`No rows to import.${leftOutText}`);
       }
 
-      const duplicateInfo: DuplicateInfo | null = duplicates.length
+      const duplicateInfo: DuplicateInfo | null = duplicates.length || leftOut
         ? {
-            message: `${imported.length} new contact${imported.length !== 1 ? "s" : ""} imported. ${duplicates.length} duplicate${duplicates.length !== 1 ? "s" : ""} skipped.`,
+            message: `${imported.length} new contact${imported.length !== 1 ? "s" : ""} imported. ${duplicates.length} duplicate${duplicates.length !== 1 ? "s" : ""} skipped.${leftOutText}`,
             details: duplicates,
           }
         : null;

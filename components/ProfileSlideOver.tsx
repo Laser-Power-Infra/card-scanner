@@ -463,6 +463,12 @@ export default function ProfileSlideOver({
               </div>
             )}
 
+            {view.rawNotes && (
+              <Section title="Notes">
+                <p className="whitespace-pre-line break-words rounded-2xl bg-white p-3 text-sm text-stone-700 shadow-soft ring-1 ring-stone-900/[0.04]">{view.rawNotes}</p>
+              </Section>
+            )}
+
             {/* Contact details */}
             <Section title="Contact details">
               <ul className="divide-y divide-stone-100 rounded-2xl bg-white px-3 shadow-soft ring-1 ring-stone-900/[0.04]">
