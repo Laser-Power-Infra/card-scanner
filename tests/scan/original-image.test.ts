@@ -507,10 +507,13 @@ describe("the pre-existing scan behaviour is untouched", () => {
     expect(extractCardFromImage).not.toHaveBeenCalled();
   });
 
-  it("still refuses a card with no name or company, storing nothing", async () => {
+  it("refuses a card with nothing readable on it, storing nothing", async () => {
     vi.mocked(extractCardFromImage).mockResolvedValue({
       ...CARD,
+      fullName: null,
       company: "   ",
+      mobileNumbers: [],
+      emails: [],
     });
 
     const response = await scanImage();

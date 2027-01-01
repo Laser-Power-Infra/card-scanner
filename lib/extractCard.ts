@@ -1,5 +1,6 @@
 import "dotenv/config";
 import OpenAI from "openai";
+import type { ReadCard } from "@/lib/cardReview";
 import type { CardData } from "@/types/card";
 
 const MODEL = process.env.LLM_MODEL || "gpt-6-luna";
@@ -17,7 +18,8 @@ IMPORTANT RULES:
 3. Never merge mobile and telephone numbers.
 4. If 4 phone numbers exist, return all 4.
 5. If number contains Mobile, Cell, M, Mob -> mobileNumbers.
-6. If number contains Tel, Telephone, Office, Direct, Fax -> telephoneNumbers.
+6. If number contains Tel, Telephone, Office, Direct -> telephoneNumbers.
+   If it is marked Fax or F -> faxNumbers only, never telephoneNumbers.
 7. Extract ALL email addresses.
 8. Extract company name separately.
 9. Extract company location separately if present.
@@ -27,13 +29,14 @@ IMPORTANT RULES:
 13. Never invent values.
 14. Use null for missing string fields.
 15. Use [] for missing array fields.
-16. Return JSON only.
+16. Put in "unsure" the names of the fields you could not read clearly.
+17. Return JSON only.
 
 When more than one image is supplied, they are the front and back of the SAME
 business card. Merge them into one record:
 
 - Take each field from the first image that has it.
-- Combine emails, mobileNumbers, telephoneNumbers and otherSocials from all
+- Combine emails, mobileNumbers, telephoneNumbers, faxNumbers and otherSocials from all
   images, removing duplicates.
 - Prefer the more complete value when the two sides disagree; never emit the
   same phone number or email twice.
@@ -47,13 +50,15 @@ Return exactly this structure:
   "company": null,
   "mobileNumbers": [],
   "telephoneNumbers": [],
+  "faxNumbers": [],
   "emails": [],
   "website": null,
   "address": null,
   "companyLocation": null,
   "linkedin": null,
   "otherSocials": [],
-  "rawNotes": null
+  "rawNotes": null,
+  "unsure": []
 }
 `;
 
@@ -103,7 +108,7 @@ function uniqueSocials(socials: CardData["otherSocials"]): CardData["otherSocial
 
 export async function extractCardFromImages(
   images: CardImage[]
-): Promise<CardData> {
+): Promise<ReadCard> {
   if (images.length === 0) {
     throw new Error("No card images were supplied.");
   }
@@ -162,14 +167,11 @@ export async function extractCardFromImages(
 
   const jsonString = extractJson(text);
 
-  let parsed: Partial<CardData>;
+  let parsed: Partial<ReadCard>;
 
   try {
     parsed = JSON.parse(jsonString);
 
-    console.log("===== EXTRACTED DATA =====");
-    console.log(JSON.stringify(parsed, null, 2));
-    console.log("==========================");
   } catch {
     throw new Error(
       "Could not parse structured data from the card image."
@@ -208,12 +210,18 @@ export async function extractCardFromImages(
       : [],
 
     rawNotes: parsed.rawNotes ?? null,
+
+    faxNumbers: Array.isArray(parsed.faxNumbers)
+      ? uniqueStrings(parsed.faxNumbers.map(String))
+      : [],
+
+    unsure: Array.isArray(parsed.unsure) ? parsed.unsure.map(String) : [],
   };
 }
 
 export async function extractCardFromImage(
   base64Image: string,
   mediaType: string
-): Promise<CardData> {
+): Promise<ReadCard> {
   return extractCardFromImages([{ base64: base64Image, mediaType }]);
 }

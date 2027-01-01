@@ -1,17 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { useSession } from "next-auth/react";
-import { RotateCcw, AlertTriangle, X, ScanLine, LayoutGrid, Map as MapIcon, Plus } from "lucide-react";
+import { RotateCcw, AlertTriangle, X, ScanLine, LayoutGrid, Map as MapIcon, Plus, Rows3 } from "lucide-react";
 
 import UploadZone from "@/components/UploadZone";
-import ScannerStage from "@/components/ScannerStage";
+import CardReview from "@/components/CardReview";
 import ContactCard from "@/components/ContactCard";
 import SearchBar from "@/components/SearchBar";
 import DirectoryToolbar from "@/components/DirectoryToolbar";
 import ContactTable from "@/components/ContactTable";
-import ProfileCollectionButtons from "@/components/ProfileCollectionButtons";
 import ResearchAllButton from "@/components/ResearchAllButton";
 import { BLANK } from "@/lib/contact";
 import { getAllDrafts } from "@/lib/draftStorage";
@@ -29,7 +28,6 @@ import {
   fetchContacts,
   loadMoreContacts,
   updateContact,
-  scanCards,
   importSpreadsheet,
   saveAllDrafts,
   setPage,
@@ -68,14 +66,12 @@ export default function Home() {
   const { items, total, facets, query, listStatus, listError, loadedPages, loadingMore, scan, save } = useAppSelector(selectContacts);
   const { status, result, error: errorMsg, duplicateInfo, newContact, finishedAt, notice } = scan;
 
-  const [previewUrls, setPreviewUrls] = useState<string[]>([]);
+  const [reviewing, setReviewing] = useState<File[][] | null>(null);
   const [editMode, setEditMode] = useState(false);
   const [slideOverContact, setSlideOverContact] = useState<CardData | null>(null);
   const [search, setSearch] = useState("");
   const [viewMode, setViewMode] = useState<"cards" | "table" | "map">("cards");
   const [scanSheetOpen, setScanSheetOpen] = useState(false);
-
-  const objectUrlsRef = useRef<string[]>([]);
 
   // Table shows exactly one page: drop any extra pages cards "Load more" appended.
   useEffect(() => {
@@ -127,9 +123,6 @@ export default function Home() {
   }, [dispatch]);
 
   const reset = useCallback(() => {
-    objectUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
-    objectUrlsRef.current = [];
-    setPreviewUrls([]);
     dismissScanToast();
     dispatch(resetScan());
   }, [dispatch]);
@@ -151,16 +144,7 @@ export default function Home() {
     else if (result) showScanSuccess(result);
   }, [finishedAt, reset, status, errorMsg, notice, result, duplicateInfo]);
 
-  const handleFileSelected = useCallback((files: File[]) => {
-    if (files.length === 0) return;
-
-    objectUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
-    const urls = files.map((file) => URL.createObjectURL(file));
-    objectUrlsRef.current = urls;
-    setPreviewUrls(urls);
-
-    dispatch(scanCards(files));
-  }, [dispatch]);
+  const closeReview = useCallback(() => setReviewing(null), []);
 
   const handleSpreadsheetSelected = useCallback((file: File) => {
     dispatch(importSpreadsheet(file));
@@ -199,7 +183,7 @@ export default function Home() {
         <aside className="hidden shrink-0 md:block md:h-full md:w-80 md:overflow-y-auto">
           <div className="md:sticky md:top-0 md:pb-6">
             <UploadZone
-              onFileSelected={handleFileSelected}
+              onFileSelected={setReviewing}
               onSpreadsheetSelected={handleSpreadsheetSelected}
             />
           </div>
@@ -207,10 +191,6 @@ export default function Home() {
 
         {/* Main content */}
         <div className="flex min-h-0 flex-1 flex-col md:h-full md:overflow-hidden">
-          {status === "scanning" && previewUrls.length > 0 && (
-            <ScannerStage imageUrls={previewUrls} scanning />
-          )}
-
           {listStatus === "failed" && (
             <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-xl bg-red-50 p-4 text-sm text-red-800 ring-1 ring-red-200">
               <p className="flex items-center gap-2">
@@ -352,7 +332,6 @@ export default function Home() {
                             onViewProfile={() => setSlideOverContact(contact)}
                             compact
                           />
-                          <ProfileCollectionButtons contact={contact} compact />
                         </div>
                       ))}
                     </div>
@@ -449,19 +428,29 @@ export default function Home() {
         </div>
       </div>
 
+      {reviewing && <CardReview cards={reviewing} onClose={closeReview} />}
+
       {/* Mobile dock */}
       <nav
         aria-label="Directory"
         className="fixed inset-x-4 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 md:hidden"
       >
-        <div className="mx-auto grid max-w-sm grid-cols-3 items-center rounded-2xl bg-white/90 p-1.5 shadow-pop ring-1 ring-stone-900/[0.06] backdrop-blur-md">
+        <div className="mx-auto grid max-w-sm grid-cols-4 items-center rounded-2xl bg-white/90 p-1.5 shadow-pop ring-1 ring-stone-900/[0.06] backdrop-blur-md">
           <button
             onClick={() => setViewMode("cards")}
-            aria-current={viewMode !== "map" ? "page" : undefined}
-            className={`flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-[11px] font-medium transition ${viewMode !== "map" ? "text-accent-800" : "text-stone-500"}`}
+            aria-current={viewMode === "cards" ? "page" : undefined}
+            className={`flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-[11px] font-medium transition ${viewMode === "cards" ? "text-accent-800" : "text-stone-500"}`}
           >
             <LayoutGrid className="h-5 w-5" strokeWidth={1.75} />
             Cards
+          </button>
+          <button
+            onClick={() => setViewMode("table")}
+            aria-current={viewMode === "table" ? "page" : undefined}
+            className={`flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-[11px] font-medium transition ${viewMode === "table" ? "text-accent-800" : "text-stone-500"}`}
+          >
+            <Rows3 className="h-5 w-5" strokeWidth={1.75} />
+            Table
           </button>
           <button
             onClick={() => setScanSheetOpen(true)}
@@ -491,10 +480,10 @@ export default function Home() {
           <div className="absolute inset-x-0 bottom-0 max-h-[90dvh] animate-[sheet-up_0.35s_cubic-bezier(0.2,0.8,0.2,1)_both] overflow-y-auto rounded-t-3xl bg-paper px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3 shadow-pop">
             <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-stone-300" />
             <UploadZone
-              onFileSelected={(files) => {
+              onFileSelected={(cards) => {
                 setScanSheetOpen(false);
                 setViewMode("cards");
-                handleFileSelected(files);
+                setReviewing(cards);
               }}
               onSpreadsheetSelected={(file) => {
                 setScanSheetOpen(false);

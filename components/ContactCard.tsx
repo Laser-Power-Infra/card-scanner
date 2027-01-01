@@ -10,11 +10,13 @@ import {
   Linkedin,
   Mail,
   MapPin,
+  MessageCircle,
   MoreHorizontal,
   Phone,
 } from "lucide-react";
 
-import { initials } from "@/lib/contact";
+import { initials, whatsappHref } from "@/lib/contact";
+import { toComplete } from "@/lib/cardReview";
 import type { CardData } from "@/types/card";
 import { getDraft, setDraft } from "@/lib/draftStorage";
 
@@ -98,6 +100,8 @@ export default function ContactCard({
 
   const phoneItem = (p: string, i: number): Item => ({ key: `p${i}`, icon: icon(Phone), text: p, href: `tel:${p}` });
   const emailItem = (e: string, i: number): Item => ({ key: `e${i}`, icon: icon(Mail), text: e, href: `mailto:${e}` });
+
+  const whatsapp = data.mobileNumbers?.[0] ? whatsappHref(data.mobileNumbers[0]) : null;
 
   const primary: Item[] = [
     ...phones.slice(0, 1).map(phoneItem),
@@ -183,9 +187,9 @@ export default function ContactCard({
             ) : (
               <h2
                 className="line-clamp-2 break-words font-display text-base font-medium leading-snug tracking-tight text-ink"
-                title={data.fullName ?? undefined}
+                title={name ?? undefined}
               >
-                {data.fullName ?? "Name not found"}
+                {name ?? "Name not found"}
               </h2>
             )}
             {editMode ? (
@@ -214,6 +218,9 @@ export default function ContactCard({
                 {subtitle}
               </p>
             ) : null}
+            {toComplete(data) && (
+              <p className="mt-2 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">To complete</p>
+            )}
             {(data.subsidiaryMatches?.length ?? 0) > 0 && (
               <ul aria-label="Matching subsidiaries" className="mt-2 flex flex-wrap gap-1.5">
                 {data.subsidiaryMatches!.slice(0, 2).map((subsidiary) => (
@@ -287,7 +294,7 @@ export default function ContactCard({
       </div>
 
       {(profileHref || onViewProfile || actions) && (
-        <footer className="mt-auto flex shrink-0 items-center justify-between gap-2 border-t border-stone-100 px-5 py-2.5 transition-colors group-hover/card:bg-stone-50/70">
+        <footer className="mt-auto flex shrink-0 items-center justify-between gap-2 border-t border-stone-100 px-4 py-1 transition-colors group-hover/card:bg-stone-50/70">
           {onViewProfile ? (
             <button
               type="button"
@@ -316,6 +323,21 @@ export default function ContactCard({
             </Link>
           ) : (
             <span />
+          )}
+
+          {(phones[0] || whatsapp) && (
+            <div className="relative z-10 flex gap-1">
+              {phones[0] && (
+                <a href={`tel:${phones[0]}`} aria-label={`Call ${name ?? phones[0]}`} className="flex h-11 w-11 items-center justify-center rounded-xl text-accent-700 transition hover:bg-accent-50">
+                  <Phone className="h-5 w-5" strokeWidth={1.75} />
+                </a>
+              )}
+              {whatsapp && (
+                <a href={whatsapp} target="_blank" rel="noopener noreferrer" aria-label={`WhatsApp ${name ?? data.mobileNumbers[0]}`} className="flex h-11 w-11 items-center justify-center rounded-xl text-accent-700 transition hover:bg-accent-50">
+                  <MessageCircle className="h-5 w-5" strokeWidth={1.75} />
+                </a>
+              )}
+            </div>
           )}
 
           {actions && (

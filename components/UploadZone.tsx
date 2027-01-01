@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, ImagePlus, UploadCloud, FileSpreadsheet, ScanLine, X } from "lucide-react";
 
-import { MAX_CARD_PHOTOS } from "@/lib/scan";
+import { MAX_BATCH_CARDS, MAX_CARD_PHOTOS } from "@/lib/scan";
 
 interface UploadZoneProps {
-  onFileSelected: (files: File[]) => void;
+  /** The cards to read: front and back of one card, or many cards of one photo each. */
+  onFileSelected: (cards: File[][]) => void;
   onSpreadsheetSelected?: (file: File) => void;
   disabled?: boolean;
 }
@@ -17,6 +18,8 @@ export default function UploadZone({
   disabled,
 }: UploadZoneProps) {
   const [isDragging, setIsDragging] = useState(false);
+  const [many, setMany] = useState(false);
+  const limit = many ? MAX_BATCH_CARDS : MAX_CARD_PHOTOS;
   const [staged, setStaged] = useState<File[]>([]);
   const [previews, setPreviews] = useState<string[]>([]);
 
@@ -40,8 +43,8 @@ export default function UploadZone({
 
     if (incoming.length === 0) return;
 
-    setStaged((current) => [...current, ...incoming].slice(0, MAX_CARD_PHOTOS));
-  }, []);
+    setStaged((current) => [...current, ...incoming].slice(0, limit));
+  }, [limit]);
 
   const handleInputChange = useCallback(
     (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -59,11 +62,11 @@ export default function UploadZone({
   const handleScan = useCallback(() => {
     if (staged.length === 0) return;
 
-    onFileSelected([...staged]);
+    onFileSelected(many ? staged.map((file) => [file]) : [[...staged]]);
     setStaged([]);
-  }, [onFileSelected, staged]);
+  }, [many, onFileSelected, staged]);
 
-  const full = staged.length >= MAX_CARD_PHOTOS;
+  const full = staged.length >= limit;
   const hasPhotos = staged.length > 0;
 
   return (
@@ -75,8 +78,24 @@ export default function UploadZone({
           <span className="italic text-accent-700">keep the contact.</span>
         </h1>
         <p className="mt-2 max-w-[34ch] text-sm leading-relaxed text-stone-500">
-          Add up to {MAX_CARD_PHOTOS} photos. Front and back merge into one contact.
+          {many ? `Up to ${MAX_BATCH_CARDS} photos, one card on each.` : "Front and back merge into one contact."} You check each card before it is saved.
         </p>
+        <div role="group" aria-label="How many cards" className="mt-3 grid grid-cols-2 rounded-xl bg-stone-200/70 p-1">
+          {[false, true].map((value) => (
+            <button
+              key={String(value)}
+              type="button"
+              aria-pressed={many === value}
+              onClick={() => {
+                setMany(value);
+                if (!value) setStaged((current) => current.slice(0, MAX_CARD_PHOTOS));
+              }}
+              className={`min-h-10 rounded-lg text-sm font-medium transition ${many === value ? "bg-white text-ink shadow-soft" : "text-stone-600 hover:text-ink"}`}
+            >
+              {value ? "Many cards" : "One card"}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div
@@ -100,7 +119,7 @@ export default function UploadZone({
         } ${disabled ? "pointer-events-none opacity-50" : ""}`}
       >
         {hasPhotos ? (
-          <div className="grid w-full grid-cols-2 gap-2">
+          <div className="grid max-h-80 w-full grid-cols-2 gap-2 overflow-y-auto">
             {previews.map((url, index) => (
               <div key={url} className="relative overflow-hidden rounded-xl ring-1 ring-stone-200">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -110,7 +129,7 @@ export default function UploadZone({
                   className="aspect-[1.6/1] w-full object-cover"
                 />
                 <span className="absolute left-1.5 top-1.5 rounded-md bg-ink/75 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-white">
-                  {index === 0 ? "Front" : "Back"}
+                  {many ? index + 1 : index === 0 ? "Front" : "Back"}
                 </span>
                 <button
                   type="button"
@@ -174,7 +193,7 @@ export default function UploadZone({
                 className="inline-flex items-center justify-center gap-2 rounded-xl bg-accent-700 px-5 py-2.5 text-sm font-medium text-white shadow-soft transition duration-200 ease-spring hover:-translate-y-px hover:bg-accent-800 hover:shadow-lift active:translate-y-0 active:scale-[.98]"
               >
                 <ScanLine className="h-4 w-4" strokeWidth={1.75} />
-                {staged.length === 1 ? "Scan card" : "Scan 2 photos"}
+                {many ? `Read ${staged.length} card${staged.length === 1 ? "" : "s"}` : staged.length === 1 ? "Read card" : "Read both sides"}
               </button>
             </>
           ) : (

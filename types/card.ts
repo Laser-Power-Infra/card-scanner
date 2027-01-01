@@ -1,3 +1,5 @@
+import type { CardCheck } from "@/lib/cardReview";
+
 export type LocationStatus = "VERIFIED" | "APPROXIMATE";
 export type LocationPrecision = "STREET" | "AREA" | "CITY";
 
@@ -173,4 +175,8 @@ export interface ScanResponse {
   alreadyExists?: boolean;
   matchedBy?: string;
   message?: string;
+  /** Spreadsheet rows that named nobody and were not imported. */
+  leftOut?: number;
+  /** Answer of a read or check step, where nothing is saved yet. */
+  check?: CardCheck;
 }
